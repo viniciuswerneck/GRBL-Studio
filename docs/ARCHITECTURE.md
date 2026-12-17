@@ -200,6 +200,12 @@ primeira tela usa**:
   `ok` libera espaço (ADR-4). Esperar cada `ok` — send-response puro — esvaziava
   o buffer da máquina quando o PC estava ocupado. Consultas (`$$`, `$I`) só vão
   com a janela vazia.
+- **Vigia de `ok` (stall, RF-GC-3):** um único timer (`stallMs`, 8 s) rearmado
+  a cada envio/`ok`. Com o planner cheio o GRBL só confirma quando um bloco
+  termina, então um trecho longo e lento fica legitimamente vários segundos sem
+  `ok`: se o último `?` (dentro de `stallMs`) mostra `Run`/`Jog`/`Hold`/`Door`/
+  `Home`, o vigia apenas rearma. Fora disso, avisa e pausa o envio; o primeiro
+  `ok` que chegar depois retoma o envio sozinho (sem reconectar).
 - **Comandos de tempo real** (bytes únicos, **sem `\n`**):
   `?` status · `!` feed hold · `~` resume · `0x18` reset · `0x90–0x94` override.
 - **Parser de status:** `<Estado|MPos:…|WPos:…|FS:…|Ov:…|WCO:…>` → objeto tipado.

@@ -1495,6 +1495,8 @@ export const ptBR = {
   'client.writeFail': 'Falha ao escrever na serial: {msg}',
   'client.stall':
     'A máquina não respondeu em {ms} ms aguardando "ok". Envio pausado — verifique a conexão.',
+  'client.stallRecovered':
+    'A máquina voltou a confirmar ("ok") — envio retomado.',
 
   // -------------------------------------- diálogos nativos (main -> OS)
   'filter.macros': 'Macros (JSON)',

@@ -1497,6 +1497,8 @@ export const es = {
   'client.writeFail': 'Fallo al escribir en la serie: {msg}',
   'client.stall':
     'La máquina no respondió en {ms} ms esperando "ok". Envío en pausa — compruebe la conexión.',
+  'client.stallRecovered':
+    'La máquina vuelve a confirmar ("ok") — envío reanudado.',
 
   // -------------------------------------- diálogos nativos (main -> SO)
   'filter.macros': 'Macros (JSON)',

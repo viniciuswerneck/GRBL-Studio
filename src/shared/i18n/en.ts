@@ -1462,6 +1462,8 @@ export const en = {
   'client.writeFail': 'Failed to write to the serial port: {msg}',
   'client.stall':
     'The machine did not respond in {ms} ms while waiting for "ok". Sending paused — check the connection.',
+  'client.stallRecovered':
+    'The machine is acknowledging again ("ok") — sending resumed.',
 
   // -------------------------------------- diálogos nativos (main -> OS)
   'filter.macros': 'Macros (JSON)',

@@ -29,6 +29,7 @@ import type {
   ConnectOptions,
   ConnectionState,
   ErrorPayload,
+  GrblState,
   GrblStatus,
   JogCommand,
   JobInfo,
@@ -148,6 +149,18 @@ export interface GrblClientOptions {
 const DEFAULT_STALL_MS = 8000;
 
 /**
+ * Estados em que o GRBL pode ficar muito tempo sem mandar `ok` sem estar
+ * travado: executando movimento ou segurando-o (hold/porta/homing).
+ */
+const BUSY_STATES: ReadonlySet<GrblState> = new Set<GrblState>([
+  'Run',
+  'Jog',
+  'Hold',
+  'Door',
+  'Home',
+]);
+
+/**
  * Intervalo mínimo entre eventos de progresso durante o job. `ok` chega uma vez
  * por linha (centenas por segundo): emitir tudo saturava o IPC do renderer e
  * atrasava o `pump()` seguinte — a máquina ficava sem movimentos na fila.
@@ -206,6 +219,12 @@ export class GrblClient extends EventEmitter {
    * denuncia o enlace caído (§11.6.4).
    */
   private lastStatusAt = 0;
+  /**
+   * Quando chegou de fato o último status nesta conexão (o `lastStatusAt` é
+   * semeado no connect para o vigia de silêncio). É o que o vigia de `ok` usa
+   * para saber se a máquina está viva e em movimento; zera ao desconectar.
+   */
+  private statusReceivedAt = 0;
 
   private job: JobInfo = { state: 'idle', sent: 0, total: 0 };
   /** Última emissão de progresso (limita o IPC a ~10 Hz — RF-GC-2). */
@@ -313,6 +332,7 @@ export class GrblClient extends EventEmitter {
     this.clearInFlight();
     this.jobDone = 0;
     this.stalled = false;
+    this.statusReceivedAt = 0;
     this.rxBuffer = '';
     const transport = this.transport;
     this.transport = null;
@@ -617,9 +637,28 @@ export class GrblClient extends EventEmitter {
     // em voo são confirmadas quando o operador retomar. O vigia volta no resume.
     if (this.job.state === 'paused') return;
     this.watchdog = setTimeout(() => {
+      this.watchdog = null;
+      // Planner cheio executando um trecho longo (ex.: 150 mm a 600 mm/min):
+      // o GRBL só manda o próximo `ok` quando um bloco termina, e isso passa
+      // fácil de `stallMs`. Se o status segue chegando com a máquina em
+      // movimento, ela está viva e ocupada — não é stall: rearma e espera.
+      if (this.machineBusy()) {
+        this.armWatchdog();
+        return;
+      }
       this.stalled = true;
       this.emitError(t('client.stall', { ms: this.stallMs }));
     }, this.stallMs);
+  }
+
+  /**
+   * A máquina respondeu ao `?` dentro da janela do vigia e está executando
+   * movimento (ou segurando-o)? Nesse caso a falta de `ok` é esperada.
+   */
+  private machineBusy(): boolean {
+    if (!this.lastStatus || this.statusReceivedAt === 0) return false;
+    if (Date.now() - this.statusReceivedAt > this.stallMs) return false;
+    return BUSY_STATES.has(this.lastStatus.state);
   }
 
   private onData(chunk: string): void {
@@ -669,6 +708,7 @@ export class GrblClient extends EventEmitter {
       if (status) {
         this.lastStatus = status;
         this.lastStatusAt = Date.now();
+        this.statusReceivedAt = this.lastStatusAt;
         this.emit('status', status);
       }
       return;
@@ -746,6 +786,17 @@ export class GrblClient extends EventEmitter {
     if (acked)
       this.inFlightBytes = Math.max(0, this.inFlightBytes - acked.bytes);
     if (acked?.item.query) this.resolveQuery();
+    // Um `ok` depois do aviso de stall prova que o enlace está vivo: o envio
+    // volta sozinho (antes ficava parado até reconectar, com o job "running").
+    if (this.stalled) {
+      this.stalled = false;
+      this.emit('console', {
+        direction: 'in' as const,
+        kind: 'message' as const,
+        text: t('client.stallRecovered'),
+        ts: Date.now(),
+      });
+    }
     // Reinicia o vigia conforme o que continua em voo (se a janela ainda estiver
     // cheia, `pump()` não envia nada e o vigia precisa seguir de pé).
     this.armWatchdog();

@@ -6,6 +6,14 @@ e o versionamento segue [SemVer](https://semver.org/lang/pt-BR/).
 
 ## [Unreleased]
 
+### Fixed
+
+- **Job parava no meio de trechos longos (RF-GC-3):** o vigia de `ok` acusava
+  "stall" depois de 8 s sem confirmação mesmo com a máquina executando um
+  segmento lento (planner cheio), e o envio só voltava reconectando — o job
+  ficava "running" para sempre. Agora o vigia rearma enquanto o status mostra a
+  máquina em movimento, e um `ok` atrasado retoma o envio automaticamente.
+
 ## [0.24.0] - 2026-10-29
 
 **Release do editor de desenho** — nova tela **Design** com biblioteca de

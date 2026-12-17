@@ -716,3 +716,94 @@ describe('GrblClient — porta morta (§11.6.4)', () => {
     expect(states).toEqual(['running', 'finished']);
   });
 });
+
+describe('GrblClient — vigia com segmentos longos', () => {
+  const jobLines = (n: number) =>
+    Array.from({ length: n }, (_, i) => `G1 X${i} F100`);
+  const sentJobLines = (fake: FakeTransport) =>
+    fake.written.filter((l) => l.startsWith('G1')).length;
+
+  it('um ok atrasado depois do aviso de stall retoma o envio', async () => {
+    vi.useFakeTimers();
+    const { fake, client } = setup({ stallMs: 500 });
+    await client.connect(CONNECT);
+    const errors: string[] = [];
+    client.on('error', (e: { message: string }) => errors.push(e.message));
+    const jobs: JobInfo[] = [];
+    client.on('job', (j) => jobs.push(j));
+
+    client.startJob(jobLines(40), 'longo');
+    await vi.advanceTimersByTimeAsync(10);
+    const before = sentJobLines(fake);
+    // Sem status e sem `ok`: o vigia dispara.
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(errors.some((m) => /não respondeu/.test(m))).toBe(true);
+
+    // A máquina volta a confirmar: o envio precisa continuar até o fim.
+    for (let i = 0; i < 40; i++) {
+      fake.feed('ok\n');
+      await vi.advanceTimersByTimeAsync(1);
+    }
+    expect(sentJobLines(fake)).toBeGreaterThan(before);
+    expect(sentJobLines(fake)).toBe(40);
+    expect(jobs.at(-1)?.state).toBe('finished');
+  });
+
+  it('não acusa stall enquanto a máquina reporta Run (segmento longo)', async () => {
+    vi.useFakeTimers();
+    const { fake, client } = setup({ stallMs: 500 });
+    await client.connect(CONNECT);
+    const errors: string[] = [];
+    client.on('error', (e: { message: string }) => errors.push(e.message));
+    const jobs: JobInfo[] = [];
+    client.on('job', (j) => jobs.push(j));
+
+    client.startJob(jobLines(40), 'longo');
+    // Planner cheio executando um trecho de vários segundos: nenhum `ok`, mas
+    // o status segue chegando com `Run`.
+    for (let i = 0; i < 20; i++) {
+      fake.feed('<Run|MPos:1.000,0.000,0.000|FS:100,0>\n');
+      await vi.advanceTimersByTimeAsync(200);
+    }
+    expect(errors.some((m) => /não respondeu/.test(m))).toBe(false);
+
+    for (let i = 0; i < 40; i++) {
+      fake.feed('ok\n');
+      await vi.advanceTimersByTimeAsync(1);
+    }
+    expect(sentJobLines(fake)).toBe(40);
+    expect(jobs.at(-1)?.state).toBe('finished');
+  });
+
+  it('ainda acusa stall com a máquina em Idle e linhas sem ok', async () => {
+    vi.useFakeTimers();
+    const { fake, client } = setup({ stallMs: 500 });
+    await client.connect(CONNECT);
+    const errors: string[] = [];
+    client.on('error', (e: { message: string }) => errors.push(e.message));
+
+    client.startJob(jobLines(40), 'perdido');
+    for (let i = 0; i < 10; i++) {
+      fake.feed('<Idle|MPos:0.000,0.000,0.000|FS:0,0>\n');
+      await vi.advanceTimersByTimeAsync(200);
+    }
+    expect(errors.some((m) => /não respondeu/.test(m))).toBe(true);
+  });
+});
+
+describe('GrblClient — vigia depois de reconectar', () => {
+  it('status Run da conexão anterior não mascara um stall', async () => {
+    vi.useFakeTimers();
+    const { fake, client } = setup({ stallMs: 500 });
+    await client.connect(CONNECT);
+    fake.feed('<Run|MPos:1.000,0.000,0.000|FS:100,0>\n');
+    await client.disconnect();
+    await client.connect(CONNECT);
+    const errors: string[] = [];
+    client.on('error', (e: { message: string }) => errors.push(e.message));
+
+    client.startJob(['G1 X1 F100', 'G1 X2'], 'reconexao');
+    await vi.advanceTimersByTimeAsync(600);
+    expect(errors.some((m) => /não respondeu/.test(m))).toBe(true);
+  });
+});
