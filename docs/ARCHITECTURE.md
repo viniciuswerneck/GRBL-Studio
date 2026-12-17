@@ -213,6 +213,14 @@ primeira tela usa**:
   (leituras são idempotentes) e aborta o job em curso avisando o operador.
 - **Comandos de tempo real** (bytes únicos, **sem `\n`**):
   `?` status · `!` feed hold · `~` resume · `0x18` reset · `0x90–0x94` override.
+  `?`, `!` e `~` digitados sozinhos no console também vão como byte único.
+- **Linha limpa (RF-GC-3):** o GRBL tira `!`, `~`, `?` e bytes `0x80`–`0xFF`
+  do fluxo como tempo real em qualquer posição — inclusive em comentários
+  (`—` = E2 80 **94**, feed −1 %; `×` = C3 **97**, rapid 25 %). Toda linha
+  (job, console, consulta) passa por `sanitizeLine()` em `shared/protocol`:
+  remove `; …` e `( … )` e deixa só ASCII imprimível, sem mexer nos valores.
+  Linha de job que fica vazia não é enviada, mas conta no progresso (`sent`
+  segue as linhas do arquivo).
 - **Parser de status:** `<Estado|MPos:…|WPos:…|FS:…|Ov:…|WCO:…>` → objeto tipado.
 
 ```

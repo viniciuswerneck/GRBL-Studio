@@ -246,9 +246,10 @@ describe('GrblClient — janela de envio (contagem de caracteres)', () => {
     const errors: string[] = [];
     client.on('error', (e) => errors.push(e.message));
 
-    // 201 bytes: não cabe no buffer de 128 B — enviar estouraria o buffer e o
+    // Mais de 128 B de G-code de verdade (comentário não conta: é removido
+    // antes do envio): não cabe no buffer — enviar estouraria o buffer e o
     // GRBL perderia caracteres no meio (G-code corrompido). Melhor falhar alto.
-    const long = `;${'x'.repeat(200)}`;
+    const long = `G1 X${'1'.repeat(200)}`;
     client.startJob(['G1 X1', long, 'G1 X2'], 'longa');
 
     expect(fake.written).toEqual(['G1 X1']); // a longa nunca sai
@@ -876,5 +877,63 @@ describe('GrblClient — recuperação depois de stall e de reset da máquina', 
     fake.feed(WELCOME);
     expect(errors).toEqual([]);
     expect(jobs).toEqual([]);
+  });
+});
+
+describe('GrblClient — linhas limpas antes do envio', () => {
+  it('não envia comentários nem bytes de tempo real no job', async () => {
+    const { fake, client } = setup();
+    await client.connect(CONNECT);
+    const jobs: JobInfo[] = [];
+    client.on('job', (j) => jobs.push(j));
+    const progress: Array<{ sent: number; total: number }> = [];
+    client.on('progress', (p) => progress.push(p));
+
+    client.startJob(
+      [
+        '; GRBL Studio — desenho vetorial',
+        'G1 X1 F100 ; ir!',
+        '; abas 4 × 2 mm (retenção)',
+        'G1 X2',
+      ],
+      'comentarios',
+    );
+    expect(fake.written).toEqual(['G1 X1 F100', 'G1 X2']);
+    for (const line of fake.written) {
+      expect(/^[\x20-\x7e]*$/.test(line)).toBe(true);
+    }
+    fake.feed('ok\nok\n');
+    expect(jobs.at(-1)?.state).toBe('finished');
+    // O progresso segue as linhas do arquivo (o preview depende disso).
+    expect(progress.at(-1)).toMatchObject({ sent: 4, total: 4 });
+  });
+
+  it('comentário longo não aborta o job por estourar o buffer', async () => {
+    const { fake, client } = setup();
+    await client.connect(CONNECT);
+    const jobs: JobInfo[] = [];
+    client.on('job', (j) => jobs.push(j));
+    client.startJob([`G1 X1 ; ${'x'.repeat(200)}`, 'G1 X2'], 'longo');
+    expect(fake.written).toEqual(['G1 X1', 'G1 X2']);
+    fake.feed('ok\nok\n');
+    expect(jobs.at(-1)?.state).toBe('finished');
+  });
+
+  it('limpa comandos avulsos do console', async () => {
+    const { fake, client } = setup();
+    await client.connect(CONNECT);
+    client.sendLine('G0 X10 ; pronto!');
+    expect(fake.written).toEqual(['G0 X10']);
+  });
+
+  it('?, ! e ~ sozinhos no console vão como tempo real (byte único)', async () => {
+    const { fake, client } = setup();
+    await client.connect(CONNECT);
+    client.sendLine('?');
+    client.sendLine('!');
+    client.sendLine('~');
+    await new Promise((r) => setTimeout(r, 0));
+    expect(fake.written).toEqual([]);
+    expect(fake.realtime).toEqual([0x3f, 0x21, 0x7e]);
   });
 });

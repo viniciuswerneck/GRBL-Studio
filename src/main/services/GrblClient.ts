@@ -23,6 +23,7 @@ import {
   classifyLine,
   isStatusReport,
   parseStatusReport,
+  sanitizeLine,
   splitLines,
 } from '../../shared/protocol';
 import type {
@@ -159,6 +160,13 @@ const BUSY_STATES: ReadonlySet<GrblState> = new Set<GrblState>([
   'Door',
   'Home',
 ]);
+
+/** `?`, `!` e `~` digitados sozinhos no console: tempo real, não linha. */
+const CONSOLE_REALTIME: Readonly<Record<string, number>> = {
+  '?': REALTIME.statusReport,
+  '!': REALTIME.feedHold,
+  '~': REALTIME.cycleStart,
+};
 
 /**
  * Intervalo mínimo entre eventos de progresso durante o job. `ok` chega uma vez
@@ -351,11 +359,28 @@ export class GrblClient extends EventEmitter {
 
   // ------------------------------------------------------------- comandos
 
-  /** Enfileira uma linha avulsa (console). Só vai com a janela vazia. */
+  /**
+   * Enfileira uma linha avulsa (console). Só vai com a janela vazia. `?`, `!`
+   * e `~` sozinhos são comandos de tempo real: vão como byte único, sem `\n`
+   * (invariante 1). O resto passa por `sanitizeLine()`.
+   */
   sendLine(line: string): void {
     const clean = line.trim();
     if (!clean) return;
-    this.queue.push({ line: clean, job: false });
+    const realtime = CONSOLE_REALTIME[clean];
+    if (realtime !== undefined) {
+      this.emit('console', {
+        direction: 'out' as const,
+        kind: 'other' as const,
+        text: clean,
+        ts: Date.now(),
+      });
+      this.emitRealtime(realtime);
+      return;
+    }
+    const safe = sanitizeLine(clean);
+    if (!safe) return;
+    this.queue.push({ line: safe, job: false });
     this.pump();
   }
 
@@ -365,7 +390,7 @@ export class GrblClient extends EventEmitter {
    * `$n=valor`. Rejeita se a máquina não responder dentro de `stallMs`.
    */
   query(line: string): Promise<string[]> {
-    const clean = line.trim();
+    const clean = sanitizeLine(line);
     return new Promise((resolve, reject) => {
       if (!this.isConnected()) {
         reject(new Error(t('client.queryNotConnected')));
@@ -401,10 +426,12 @@ export class GrblClient extends EventEmitter {
       this.emitError(t('client.jobRunning'));
       return;
     }
+    // Uma linha só de comentário vira `''` e **continua** no job: ela não é
+    // enviada, mas conta no progresso — `sent` precisa seguir as linhas do
+    // arquivo (o preview e a retomada se guiam por ele).
     const items = lines
-      .map((l) => l.trim())
-      .filter((l) => l.length > 0)
-      .map((line) => ({ line, job: true }));
+      .filter((l) => l.trim().length > 0)
+      .map((l) => ({ line: sanitizeLine(l), job: true }));
 
     // A fila é substituída: uma consulta enfileirada mas ainda não despachada
     // sumiria e só falharia no timeout (8 s de espera espúria). Falha agora,
@@ -1005,6 +1032,15 @@ export class GrblClient extends EventEmitter {
       const item = this.queue[0] as QueueItem;
       if (item.job && paused) return;
       if (!item.job && this.inFlight.length > 0) return;
+      if (item.job && item.line === '') {
+        // Só comentário: nada a enviar, mas a linha do arquivo está feita.
+        this.queue.shift();
+        this.job = { ...this.job, sent: this.job.sent + 1 };
+        this.jobDone++;
+        this.emitProgress({ sent: this.job.sent, total: this.job.total });
+        this.checkJobFinished();
+        continue;
+      }
       const bytes = Buffer.byteLength(item.line, 'utf8') + 1; // + '\n'
       // Linha que não cabe no buffer RX do GRBL (128 B típicos): enviar
       // estouraria o buffer e o GRBL perderia caracteres no meio — falha alto

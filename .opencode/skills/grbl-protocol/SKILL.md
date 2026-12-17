@@ -28,6 +28,11 @@ overrides, alarmes ou no parser de respostas.
    leitura de `data` contém exatamente uma linha.
 4. **Comandos de linha** (levam `\n`): `$H`, `$X`, `$J=…`, `G92 …`, `$$`,
    `$#`, `$I`, `$G`, `$n=valor`.
+5. **Linha limpa antes de enviar:** o GRBL executa `!`, `~`, `?` e bytes
+   `0x80`–`0xFF` como tempo real em **qualquer** posição da linha, inclusive em
+   comentários (`—` em UTF-8 termina em `0x94` = feed −1 %). Toda linha passa
+   por `sanitizeLine()` (`src/shared/protocol.ts`): sem comentários, só ASCII
+   imprimível.
 
 ## Formato de status (parsear para objeto tipado)
 
@@ -71,5 +76,6 @@ Casos a simular: banner `Grbl 1.1f ['$' for help]`, `ok` por linha, `error:9`,
 - [ ] Testes unitários do parser passam e cobrem casos de borda.
 - [ ] Teste com emulador do fluxo conectar → enviar → `ok` por linha.
 - [ ] Nenhum comando de tempo real com `\n`.
+- [ ] Nenhuma linha sai sem `sanitizeLine()` (comentário/acento nunca chegam ao GRBL).
 - [ ] Erros/desconexão propagados à UI com mensagem clara.
 - [ ] Requisito (`RF-CON-*`, `RF-GC-*`, `RF-STA-*`, `RF-OVR-*`) citado.

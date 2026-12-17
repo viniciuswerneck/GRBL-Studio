@@ -301,6 +301,45 @@ export function splitLines(buffer: string): { lines: string[]; rest: string } {
   return { lines: parts, rest };
 }
 
+/**
+ * Prepara uma linha para ir ao GRBL: remove comentários (`; …` e `( … )`) e
+ * tudo que não for ASCII imprimível, além de `!`, `~` e `?`.
+ *
+ * O GRBL 1.1 tira os bytes de tempo real do fluxo **antes** de ler a linha —
+ * em qualquer posição, inclusive dentro de comentários. Um `!` num comentário
+ * vira Feed Hold; o `—` (E2 80 **94**) vira override de feed −1 %; o `×`
+ * (C3 **97**), rapid em 25 %; `á` (C3 **A1**) alterna o coolant. Os valores
+ * numéricos não mudam (invariante 5): só comentários e esses bytes saem, e
+ * espaços repetidos viram um.
+ */
+export function sanitizeLine(line: string): string {
+  let out = '';
+  let inParen = false;
+  for (const ch of line) {
+    if (inParen) {
+      if (ch === ')') {
+        inParen = false;
+        out += ' ';
+      }
+      continue;
+    }
+    if (ch === ';') break;
+    if (ch === '(') {
+      inParen = true;
+      continue;
+    }
+    if (ch === '\t') {
+      out += ' ';
+      continue;
+    }
+    const code = ch.charCodeAt(0);
+    if (code < 0x20 || code > 0x7e) continue;
+    if (ch === '!' || ch === '~' || ch === '?') continue;
+    out += ch;
+  }
+  return out.replace(/ {2,}/g, ' ').trim();
+}
+
 /** Formata um número de posição para o DRO (3 casas, sem arredondar dados de comando). */
 export function formatPosition(
   value: number | undefined,

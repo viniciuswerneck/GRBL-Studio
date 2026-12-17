@@ -20,6 +20,15 @@ e o versionamento segue [SemVer](https://semver.org/lang/pt-BR/).
   ignorado; com a máquina reiniciada (botão, queda de energia, DTR) o job
   ficava "running" para sempre e os comandos não saíam. Agora o job é abortado
   com aviso, a janela é limpa e uma consulta em voo é reenviada.
+- **Comentários e acentos disparavam comandos na máquina (RF-GC-3):** as
+  linhas iam ao GRBL como estavam, e ele executa `!`, `~`, `?` e bytes
+  `0x80`–`0xFF` como tempo real mesmo dentro de comentários. O `—` dos
+  comentários gerados pelo app (E2 80 94) baixava o feed override em 1 %; o
+  `×` das abas (C3 97) punha o rapid em 25 %; acentos podiam alternar o
+  coolant/air assist e um `!` pausava o job. Agora toda linha passa por
+  `sanitizeLine()` (sem comentários, só ASCII imprimível); comentário longo
+  também não aborta mais o job por "linha longa demais". `?`, `!` e `~`
+  sozinhos no console vão como byte único de tempo real.
 
 ## [0.24.0] - 2026-10-29
 

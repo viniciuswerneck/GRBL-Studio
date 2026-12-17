@@ -6,6 +6,7 @@ import {
   parseSettingLine,
   parseSettings,
   parseStatusReport,
+  sanitizeLine,
   splitLines,
 } from '../src/shared/protocol';
 
@@ -258,5 +259,54 @@ describe('regressões encontradas pelo fuzz (entrada corrompida)', () => {
     expect(alarm.message).toBe(`ALARM:${huge}`);
 
     expect(parseSettingLine(`$${huge}=1`)).toBeNull();
+  });
+});
+
+describe('sanitizeLine — o que vai para o GRBL', () => {
+  // O GRBL executa `!`, `~`, `?` e bytes 0x80–0xFF como tempo real em
+  // QUALQUER posição da linha, inclusive dentro de comentários.
+  it('preserva a linha de G-code sem alterar valores', () => {
+    expect(sanitizeLine('G1 X10.12345 Y-0.5 F1000 S750')).toBe(
+      'G1 X10.12345 Y-0.5 F1000 S750',
+    );
+    expect(sanitizeLine('$J=G91 X1.000 F600')).toBe('$J=G91 X1.000 F600');
+    expect(sanitizeLine('$32=1')).toBe('$32=1');
+  });
+
+  it('remove comentários de ponto e vírgula', () => {
+    expect(sanitizeLine('; GRBL Studio — desenho vetorial')).toBe('');
+    expect(sanitizeLine('G1 X1 Y2 ; pronto!')).toBe('G1 X1 Y2');
+  });
+
+  it('remove comentários entre parênteses', () => {
+    expect(sanitizeLine('G0 X5 (abas 4 × 2 mm) Y3')).toBe('G0 X5 Y3');
+    expect(sanitizeLine('(só comentário)')).toBe('');
+    expect(sanitizeLine('$N0=G21 (mm)')).toBe('$N0=G21');
+    expect(sanitizeLine('G1 X1 (sem fim; e ponto')).toBe('G1 X1');
+  });
+
+  it('descarta bytes de tempo real fora de comentários', () => {
+    expect(sanitizeLine('M5!')).toBe('M5');
+    expect(sanitizeLine('G1 X1~ Y2?')).toBe('G1 X1 Y2');
+    expect(sanitizeLine('G1 X1é')).toBe('G1 X1');
+    expect(sanitizeLine('G1\tX1')).toBe('G1 X1');
+  });
+
+  it('nunca devolve byte de tempo real', () => {
+    const samples = [
+      '; GRBL Studio — teste de foco (spot)',
+      '; abas 4 × 2 mm (retenção)',
+      '; camada 2: Acrílico à laser Ä Å',
+      'G1 X1 ; ação!~?',
+      'G1 X2 (Ğ→…) F100',
+    ];
+    for (const sample of samples) {
+      const out = sanitizeLine(sample);
+      for (const byte of Buffer.from(out, 'utf8')) {
+        expect(byte).toBeGreaterThanOrEqual(0x20);
+        expect(byte).toBeLessThanOrEqual(0x7e);
+        expect([0x21, 0x3f, 0x7e]).not.toContain(byte);
+      }
+    }
   });
 });
