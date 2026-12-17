@@ -334,7 +334,10 @@ export class GrblEmulator {
   }
 
   private sendStatus(): void {
-    this.send(`<${this.state}|MPos:0.000,0.000,0.000|FS:0,0>\r\n`);
+    // O GRBL 1.1 manda o subestado: `Hold:0` = parada completa (o emulador
+    // para na hora).
+    const state = this.state === 'Hold' ? 'Hold:0' : this.state;
+    this.send(`<${state}|MPos:0.000,0.000,0.000|FS:0,0>\r\n`);
   }
 
   private send(text: string): void {

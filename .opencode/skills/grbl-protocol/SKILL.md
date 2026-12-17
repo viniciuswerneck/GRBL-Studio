@@ -33,6 +33,13 @@ overrides, alarmes ou no parser de respostas.
    comentários (`—` em UTF-8 termina em `0x94` = feed −1 %). Toda linha passa
    por `sanitizeLine()` (`src/shared/protocol.ts`): sem comentários, só ASCII
    imprimível.
+6. **Parar = Feed Hold, depois reset:** `0x18` com a máquina em movimento dá
+   `ALARM:3` e perde a posição. Parar (e `error:` no job) manda `!` + `?`,
+   espera `Hold:0`/`Idle` (subestado em `status.sub`; `Hold:1` ainda
+   desacelera) e só então `0x18`; tempo-limite de 3 s. Reset de emergência é
+   imediato.
+7. **Porta que cai** (`close` sem `disconnect()`) aborta o job e limpa tudo:
+   nunca deixe job "running" com o transporte morto.
 
 ## Formato de status (parsear para objeto tipado)
 
@@ -78,4 +85,5 @@ Casos a simular: banner `Grbl 1.1f ['$' for help]`, `ok` por linha, `error:9`,
 - [ ] Nenhum comando de tempo real com `\n`.
 - [ ] Nenhuma linha sai sem `sanitizeLine()` (comentário/acento nunca chegam ao GRBL).
 - [ ] Erros/desconexão propagados à UI com mensagem clara.
+- [ ] Parar não manda `0x18` com a máquina em movimento (Feed Hold antes).
 - [ ] Requisito (`RF-CON-*`, `RF-GC-*`, `RF-STA-*`, `RF-OVR-*`) citado.

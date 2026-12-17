@@ -310,3 +310,32 @@ describe('sanitizeLine — o que vai para o GRBL', () => {
     }
   });
 });
+
+describe('parseStatusReport — subestado (Hold:n / Door:n)', () => {
+  // O GRBL 1.1 manda `Hold:0`/`Hold:1` e `Door:0`–`Door:3`: o número é o
+  // subestado. Antes o estado inteiro virava `Unknown` (pausa e porta aberta
+  // sumiam do painel e do vigia de `ok`).
+  it('separa estado e subestado', () => {
+    const hold = parseStatusReport('<Hold:0|MPos:1.000,2.000,0.000|FS:0,0>');
+    expect(hold?.state).toBe('Hold');
+    expect(hold?.sub).toBe(0);
+    expect(hold?.mpos).toEqual({ x: 1, y: 2, z: 0 });
+    const decel = parseStatusReport('<Hold:1|MPos:0.000,0.000,0.000>');
+    expect(decel?.state).toBe('Hold');
+    expect(decel?.sub).toBe(1);
+    const door = parseStatusReport('<Door:2|MPos:0.000,0.000,0.000>');
+    expect(door?.state).toBe('Door');
+    expect(door?.sub).toBe(2);
+  });
+
+  it('estado sem subestado não ganha sub', () => {
+    const run = parseStatusReport('<Run|MPos:0.000,0.000,0.000>');
+    expect(run?.state).toBe('Run');
+    expect(run?.sub).toBeUndefined();
+  });
+
+  it('subestado inválido não vira número', () => {
+    expect(parseStatusReport('<Hold:x|MPos:0,0,0>')?.sub).toBeUndefined();
+    expect(parseStatusReport('<Bogus:1|MPos:0,0,0>')?.state).toBe('Unknown');
+  });
+});

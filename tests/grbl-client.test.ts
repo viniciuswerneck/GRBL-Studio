@@ -345,12 +345,13 @@ describe('GrblClient — tempo real', () => {
     expect(fake.realtime).toEqual([0x96, 0x97, 0x95]);
   });
 
-  it('stopJob envia soft reset (0x18)', async () => {
+  it('stopJob envia soft reset (0x18) depois do Feed Hold', async () => {
     const { fake, client } = setup();
     await client.connect(CONNECT);
     client.startJob(['G1 X1']);
     client.stopJob();
-    expect(fake.realtime).toContain(0x18);
+    fake.feed('<Hold:0|MPos:0.000,0.000,0.000>\n');
+    expect(fake.realtime).toEqual([0x21, 0x3f, 0x18]);
   });
 
   it('cancelJog emite 0x85 (jog contínuo — RF-JOG-2)', async () => {
@@ -820,7 +821,8 @@ describe('GrblClient — recuperação depois de stall e de reset da máquina', 
     await vi.advanceTimersByTimeAsync(600); // vigia dispara
     client.stopJob();
     client.unlock();
-    await vi.advanceTimersByTimeAsync(1);
+    // Máquina muda: a parada controlada reseta no tempo-limite e libera o $X.
+    await vi.advanceTimersByTimeAsync(3100);
     expect(fake.written).toContain('$X');
   });
 
@@ -935,5 +937,167 @@ describe('GrblClient — linhas limpas antes do envio', () => {
     await new Promise((r) => setTimeout(r, 0));
     expect(fake.written).toEqual([]);
     expect(fake.realtime).toEqual([0x3f, 0x21, 0x7e]);
+  });
+});
+
+describe('GrblClient — parada controlada (Feed Hold antes do reset)', () => {
+  // Soft reset com a máquina em movimento = ALARM:3 e posição perdida (exige
+  // $X/$H). Com Feed Hold primeiro, o GRBL desacelera até `Hold:0` e o reset
+  // seguinte preserva a posição e não dispara alarme.
+  it('Parar segura, espera Hold:0 e só então reseta', async () => {
+    const { fake, client } = setup();
+    await client.connect(CONNECT);
+    const jobs: JobInfo[] = [];
+    client.on('job', (j) => jobs.push(j));
+    client.startJob(['G1 X1 F100', 'G1 X2', 'G1 X3'], 'parar');
+    fake.feed('<Run|MPos:0.500,0.000,0.000|FS:100,0>\n');
+
+    client.stopJob();
+    expect(jobs.at(-1)?.state).toBe('aborted');
+    // Hold + pedido de status imediato; reset ainda não.
+    expect(fake.realtime).toEqual([0x21, 0x3f]);
+
+    fake.feed('<Hold:1|MPos:0.700,0.000,0.000|FS:40,0>\n'); // desacelerando
+    expect(fake.realtime).not.toContain(0x18);
+
+    fake.feed('<Hold:0|MPos:0.750,0.000,0.000|FS:0,0>\n'); // parada completa
+    expect(fake.realtime).toEqual([0x21, 0x3f, 0x18]);
+  });
+
+  it('máquina já parada (Idle) reseta no primeiro status', async () => {
+    const { fake, client } = setup();
+    await client.connect(CONNECT);
+    client.startJob(['G1 X1']);
+    client.stopJob();
+    fake.feed('<Idle|MPos:0.000,0.000,0.000>\n');
+    expect(fake.realtime).toEqual([0x21, 0x3f, 0x18]);
+  });
+
+  it('sem resposta, reseta depois do tempo-limite', async () => {
+    vi.useFakeTimers();
+    const { fake, client } = setup();
+    await client.connect(CONNECT);
+    client.startJob(['G1 X1']);
+    client.stopJob();
+    expect(fake.realtime).not.toContain(0x18);
+    await vi.advanceTimersByTimeAsync(3100);
+    expect(fake.realtime).toEqual([0x21, 0x3f, 0x18]);
+  });
+
+  it('nada sai para a máquina enquanto ela desacelera', async () => {
+    const { fake, client } = setup();
+    await client.connect(CONNECT);
+    client.startJob(['G1 X1', 'G1 X2']);
+    client.stopJob();
+    client.unlock();
+    expect(fake.written).toEqual(['G1 X1', 'G1 X2']);
+    fake.feed('<Hold:0|MPos:0.000,0.000,0.000>\n');
+    fake.feed("Grbl 1.1h ['$' for help]\n");
+    expect(fake.written.at(-1)).toBe('$X');
+  });
+
+  it('Reset durante a espera reseta na hora (uma vez só)', async () => {
+    vi.useFakeTimers();
+    const { fake, client } = setup();
+    await client.connect(CONNECT);
+    client.startJob(['G1 X1']);
+    client.stopJob();
+    client.softReset();
+    expect(fake.realtime).toEqual([0x21, 0x3f, 0x18]);
+    await vi.advanceTimersByTimeAsync(3100);
+    fake.feed('<Hold:0|MPos:0.000,0.000,0.000>\n');
+    expect(fake.realtime.filter((b) => b === 0x18)).toHaveLength(1);
+  });
+
+  it('error: numa linha do job para a máquina (não grava o que já estava em voo)', async () => {
+    const { fake, client } = setup();
+    await client.connect(CONNECT);
+    const jobs: JobInfo[] = [];
+    client.on('job', (j) => jobs.push(j));
+    client.startJob(['G1 X1 F100', 'G1 X2', 'G1 X3'], 'erro');
+    expect(fake.written).toHaveLength(3);
+    fake.feed('error:20\n');
+    expect(jobs.at(-1)?.state).toBe('aborted');
+    expect(fake.realtime).toEqual([0x21, 0x3f]);
+    fake.feed('<Hold:0|MPos:0.000,0.000,0.000>\n');
+    expect(fake.realtime).toEqual([0x21, 0x3f, 0x18]);
+  });
+
+  it('error: de comando avulso não para a máquina', async () => {
+    const { fake, client } = setup();
+    await client.connect(CONNECT);
+    client.sendLine('G0 X1');
+    fake.feed('error:20\n');
+    expect(fake.realtime).toEqual([]);
+  });
+});
+
+describe('GrblClient — porta cai no meio do job', () => {
+  it('aborta o job, limpa o envio e para de escrever na porta morta', async () => {
+    const { fake, client } = setup();
+    await client.connect(CONNECT);
+    const jobs: JobInfo[] = [];
+    client.on('job', (j) => jobs.push(j));
+    const errors: string[] = [];
+    client.on('error', (e: { message: string }) => errors.push(e.message));
+
+    client.startJob(['G1 X1', 'G1 X2', 'G1 X3'], 'cabo');
+    fake.emit('close', new Error('unplugged'));
+
+    expect(client.isConnected()).toBe(false);
+    expect(jobs.at(-1)?.state).toBe('aborted');
+    expect(jobs.at(-1)?.error).toMatch(/conexão/i);
+    expect(errors.some((m) => /unplugged/.test(m))).toBe(true);
+
+    // Nada mais vai para o transporte morto.
+    client.sendLine('$X');
+    client.stopJob();
+    client.softReset();
+    expect(fake.written).toEqual(['G1 X1', 'G1 X2', 'G1 X3']);
+    expect(fake.realtime).toEqual([]);
+  });
+
+  it('consulta pendente falha na hora quando a porta cai', async () => {
+    const { fake, client } = setup();
+    await client.connect(CONNECT);
+    const pending = client.query('$$');
+    fake.emit('close');
+    await expect(pending).rejects.toThrow();
+  });
+
+  it('reconecta limpo depois da queda', async () => {
+    let fake2: FakeTransport | null = null;
+    const first = new FakeTransport();
+    const c = new GrblClient({
+      statusPollMs: 100000,
+      stallMs: 100000,
+      transportFactory: () => {
+        if (!fake2) {
+          fake2 = new FakeTransport();
+          return first;
+        }
+        return fake2;
+      },
+    });
+    await c.connect(CONNECT);
+    c.startJob(['G1 X1', 'G1 X2'], 'antes');
+    first.emit('close');
+    await c.connect(CONNECT);
+    expect(c.isConnected()).toBe(true);
+    c.startJob(['G1 X9'], 'depois');
+    expect(fake2!.written).toEqual(['G1 X9']);
+    // O `close` atrasado do transporte antigo não derruba a conexão nova.
+    first.emit('close');
+    expect(c.isConnected()).toBe(true);
+  });
+
+  it('desconectar com job em curso termina em "aborted", não "idle"', async () => {
+    const { client } = setup();
+    await client.connect(CONNECT);
+    const jobs: JobInfo[] = [];
+    client.on('job', (j) => jobs.push(j));
+    client.startJob(['G1 X1', 'G1 X2'], 'sair');
+    await client.disconnect();
+    expect(jobs.at(-1)?.state).toBe('aborted');
   });
 });

@@ -1481,6 +1481,9 @@ export const ptBR = {
   'client.notConnected': 'Não conectado.',
   'client.jobRunning': 'Já existe um job em execução.',
   'client.stopped': 'Interrompido pelo usuário.',
+  'client.jobLinkLost':
+    'A conexão caiu no meio do job. Confira a peça e a origem antes de continuar.',
+  'client.jobDisconnected': 'Desconectado com o job em andamento.',
   'client.queryJobStarted':
     'Consulta cancelada: um job começou enquanto ela ainda estava na fila.',
   'client.jogDollarUnsupported':

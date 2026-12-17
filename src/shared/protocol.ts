@@ -105,14 +105,18 @@ export function parseStatusReport(line: string): GrblStatus | null {
 
   const body = line.trim().slice(1, -1);
   const segments = body.split('|');
-  const stateToken = (segments.shift() ?? '').trim();
+  // O GRBL 1.1 manda o subestado junto: `Hold:0`, `Door:2`.
+  const [stateName = '', subToken] = (segments.shift() ?? '').trim().split(':');
 
   const state: GrblState =
-    (VALID_STATES.find((s) => s.toLowerCase() === stateToken.toLowerCase()) as
+    (VALID_STATES.find((s) => s.toLowerCase() === stateName.toLowerCase()) as
       | GrblState
       | undefined) ?? 'Unknown';
 
   const status: GrblStatus = { raw: line.trim(), state, extra: {} };
+  if (subToken !== undefined && /^\d$/.test(subToken)) {
+    status.sub = Number(subToken);
+  }
 
   for (const segment of segments) {
     const idx = segment.indexOf(':');

@@ -296,7 +296,7 @@ Após posicionar o laser no canto inferior esquerdo da peça (ou no centro, conf
 | :--- | :--- | :--- |
 | **Pausar** | `!` (Feed Hold) | Para o movimento, mantém posição, laser desliga (M4) ou mantém (M3) |
 | **Retomar** | `~` (Cycle Start) | Continua de onde parou |
-| **Parar** | `Ctrl-X` (0x18, Soft Reset) | Aborta job, reseta GRBL, laser desliga |
+| **Parar** | `!` + `Ctrl-X` (Feed Hold, depois Soft Reset) | Aborta job sem alarme e sem perder a posição, laser desliga |
 | **Emergência** | `!` + `Ctrl-X` | Para imediato, mesmo se buffer cheio |
 
 > ⚠️ **Atenção:** a barra flutuante **não some** — fica sobreposta a tudo. O botão **Parar** é sempre acessível por teclado (`Esc`).

@@ -1448,6 +1448,9 @@ export const en = {
   'client.notConnected': 'Not connected.',
   'client.jobRunning': 'A job is already running.',
   'client.stopped': 'Stopped by the user.',
+  'client.jobLinkLost':
+    'The connection dropped in the middle of the job. Check the workpiece and the origin before continuing.',
+  'client.jobDisconnected': 'Disconnected while the job was running.',
   'client.queryJobStarted':
     'Query cancelled: a job started while it was still queued.',
   'client.jogDollarUnsupported':

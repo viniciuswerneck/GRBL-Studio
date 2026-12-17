@@ -150,6 +150,33 @@ export interface GrblClientOptions {
 const DEFAULT_STALL_MS = 8000;
 
 /**
+ * Tempo máximo esperando a máquina desacelerar (Feed Hold) antes do soft reset
+ * da parada controlada. Com aceleração típica de laser a parada leva < 0,5 s;
+ * sem resposta (porta muda, firmware travado) reseta assim mesmo.
+ */
+const HALT_TIMEOUT_MS = 3000;
+
+/**
+ * Estados em que a máquina já está parada e o soft reset não perde posição:
+ * qualquer um menos movimento (`Run`, `Jog`, `Home`), `Hold:1` (ainda
+ * desacelerando) e estado desconhecido.
+ */
+function haltSettled(status: GrblStatus): boolean {
+  switch (status.state) {
+    case 'Idle':
+    case 'Alarm':
+    case 'Door':
+    case 'Check':
+    case 'Sleep':
+      return true;
+    case 'Hold':
+      return status.sub !== 1;
+    default:
+      return false;
+  }
+}
+
+/**
  * Estados em que o GRBL pode ficar muito tempo sem mandar `ok` sem estar
  * travado: executando movimento ou segurando-o (hold/porta/homing).
  */
@@ -238,6 +265,12 @@ export class GrblClient extends EventEmitter {
   /** Última emissão de progresso (limita o IPC a ~10 Hz — RF-GC-2). */
   private lastProgressAt = 0;
   private pendingQuery: PendingQuery | null = null;
+  /**
+   * Parada controlada em curso: Feed Hold enviado, esperando a máquina parar
+   * para o soft reset. Nada sai para a máquina enquanto isso.
+   */
+  private halting = false;
+  private haltTimer: NodeJS.Timeout | null = null;
 
   constructor(options: GrblClientOptions = {}) {
     super();
@@ -264,19 +297,15 @@ export class GrblClient extends EventEmitter {
     transport.on('data', (chunk: string) => this.onData(chunk));
     transport.on('error', (err: Error) => this.emitError(err.message));
     transport.on('close', (err?: Error) => {
+      // `close` atrasado de um transporte antigo (já reconectamos): ignora.
+      if (this.transport !== null && this.transport !== transport) return;
       // Fechamento iniciado por nós (disconnect()): não tratar como erro.
-      const intentional = this.transport === null;
-      if (this.connection !== 'disconnected') {
+      if (this.transport === null) {
         this.setConnection('disconnected');
-        if (!intentional) {
-          this.emitError(
-            err
-              ? t('client.connClosedWith', { msg: err.message })
-              : t('client.connClosed'),
-          );
-        }
+        this.stopPolling();
+        return;
       }
-      this.stopPolling();
+      this.onTransportLost(err);
     });
 
     try {
@@ -332,7 +361,38 @@ export class GrblClient extends EventEmitter {
     await this.disconnect();
   }
 
+  /**
+   * A porta fechou sem pedirmos (cabo USB puxado, CDC re-enumerado, Wi-Fi
+   * caiu). Antes o job ficava "running" para sempre e o cliente seguia
+   * escrevendo num transporte morto: agora tudo é limpo e o job é abortado
+   * com aviso — fila, lote e produção seguem o fluxo normal de peça falha.
+   */
+  private onTransportLost(err?: Error): void {
+    this.transport = null;
+    this.cancelHalt();
+    this.stopPolling();
+    this.clearWatchdog();
+    this.failQuery(new Error(t('client.queryClosed')));
+    this.queue = [];
+    this.clearInFlight();
+    this.statusReceivedAt = 0;
+    this.rxBuffer = '';
+    this.setConnection('disconnected');
+    this.emitError(
+      err
+        ? t('client.connClosedWith', { msg: err.message })
+        : t('client.connClosed'),
+    );
+    if (this.jobStreaming()) this.abortJob(t('client.jobLinkLost'));
+  }
+
   async disconnect(): Promise<void> {
+    // Parada controlada a meio caminho: reseta agora (a máquina está em Hold).
+    if (this.halting) {
+      this.queue = [];
+      this.finishHalt();
+    }
+    const wasStreaming = this.jobStreaming();
     this.stopPolling();
     this.clearWatchdog();
     this.failQuery(new Error(t('client.queryClosed')));
@@ -346,7 +406,15 @@ export class GrblClient extends EventEmitter {
     this.transport = null;
     if (transport) await transport.close();
     this.setConnection('disconnected');
-    this.emitJob({ ...this.job, state: 'idle' });
+    if (wasStreaming) {
+      this.emitJob({
+        ...this.job,
+        state: 'aborted',
+        error: t('client.jobDisconnected'),
+      });
+    } else {
+      this.emitJob({ ...this.job, state: 'idle' });
+    }
   }
 
   isConnected(): boolean {
@@ -469,20 +537,23 @@ export class GrblClient extends EventEmitter {
     this.pump();
   }
 
-  /** Para o job atual: soft reset (aborta) e limpa a fila. */
+  /**
+   * Para o job atual com **parada controlada** (`haltMachine()`): Feed Hold,
+   * espera a máquina parar e só então o soft reset — assim o GRBL não entra em
+   * `ALARM:3` nem perde a posição.
+   */
   stopJob(): void {
     // Só um job **em curso** para com soft reset: depois de `finished`/
     // `aborted` (ou sem job) o 0x18 só faria a máquina reiniciar e perder a
     // origem sem motivo.
     if (!this.jobStreaming()) return;
     this.abortJob(t('client.stopped'));
-    // O soft reset descarta o buffer da máquina: nada mais será confirmado.
-    this.clearInFlight();
-    this.emitRealtime(REALTIME.softReset);
+    this.haltMachine();
   }
 
-  // Realtime
+  /** Reset de emergência: 0x18 **na hora**, sem esperar a máquina parar. */
   softReset(): void {
+    this.cancelHalt();
     this.abortJob(t('client.reset'));
     this.clearInFlight();
     this.emitRealtime(REALTIME.softReset);
@@ -570,6 +641,41 @@ export class GrblClient extends EventEmitter {
   }
 
   // ---------------------------------------------------------------- interno
+
+  /**
+   * Parada controlada. Soft reset com a máquina em movimento faz o GRBL entrar
+   * em `ALARM:3` e perder a posição (exige `$X`/`$H` e a origem se vai). Com
+   * Feed Hold antes, ele desacelera até `Hold:0` e o reset seguinte preserva a
+   * posição. O `?` logo após o `!` adianta a confirmação; se nenhum status
+   * parado chegar em `HALT_TIMEOUT_MS`, reseta assim mesmo.
+   */
+  private haltMachine(): void {
+    if (!this.transport || this.halting) return;
+    this.halting = true;
+    this.emitRealtime(REALTIME.feedHold);
+    this.emitRealtime(REALTIME.statusReport);
+    this.haltTimer = setTimeout(() => {
+      this.haltTimer = null;
+      this.finishHalt();
+    }, HALT_TIMEOUT_MS);
+  }
+
+  /** Conclui a parada controlada: descarta a janela e manda o soft reset. */
+  private finishHalt(): void {
+    this.cancelHalt();
+    // O soft reset descarta o buffer da máquina: nada mais será confirmado.
+    this.clearInFlight();
+    this.emitRealtime(REALTIME.softReset);
+    this.pump();
+  }
+
+  private cancelHalt(): void {
+    this.halting = false;
+    if (this.haltTimer) {
+      clearTimeout(this.haltTimer);
+      this.haltTimer = null;
+    }
+  }
 
   private setConnection(state: ConnectionState): void {
     if (this.connection === state) return;
@@ -737,6 +843,7 @@ export class GrblClient extends EventEmitter {
         this.lastStatusAt = Date.now();
         this.statusReceivedAt = this.lastStatusAt;
         this.emit('status', status);
+        if (this.halting && haltSettled(status)) this.finishHalt();
       }
       return;
     }
@@ -899,6 +1006,9 @@ export class GrblClient extends EventEmitter {
       (this.job.state === 'running' || this.job.state === 'paused')
     ) {
       this.abortJob(message);
+      // As linhas já em voo (até ~15) seriam gravadas mesmo com o job
+      // abortado: para a máquina de verdade (parada controlada).
+      this.haltMachine();
     }
     this.emit('error', this.describeFailure(message, code, acked?.item.line));
     // As linhas seguintes da janela ainda serão executadas (o GRBL descarta só
@@ -933,6 +1043,8 @@ export class GrblClient extends EventEmitter {
   }
 
   private onAlarm(code: number | undefined, message: string): void {
+    // O alarme já parou a máquina e descartou o buffer: reset não é preciso.
+    this.cancelHalt();
     this.failQuery(new Error(message));
     this.clearWatchdog();
     // O alarme para a máquina e descarta o que estava na fila dela.
@@ -970,6 +1082,7 @@ export class GrblClient extends EventEmitter {
    * estava no buffer dele se perdeu — nenhum `ok` virá para essas linhas.
    */
   private onMachineReset(): void {
+    this.cancelHalt();
     const lost = this.inFlight.map((entry) => entry.item);
     this.clearInFlight();
     // Leitura em voo é idempotente: volta para a frente da fila e é reenviada.
@@ -1016,7 +1129,7 @@ export class GrblClient extends EventEmitter {
   }
 
   private pump(): void {
-    if (!this.transport || this.stalled) return;
+    if (!this.transport || this.stalled || this.halting) return;
 
     // Reabastece a janela sem esperar cada `ok`: é isso que mantém o buffer do
     // GRBL cheio enquanto o PC faz outra coisa. Consultas/comandos avulsos só

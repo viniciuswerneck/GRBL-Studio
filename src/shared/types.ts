@@ -48,6 +48,11 @@ export interface GrblStatus {
   /** Linha crua recebida. */
   raw: string;
   state: GrblState;
+  /**
+   * Subestado (`Hold:0` = parada completa, `Hold:1` = desacelerando;
+   * `Door:0`–`Door:3`). Ausente quando o GRBL não manda.
+   */
+  sub?: number;
   /** Posição da máquina. */
   mpos?: Vec3;
   /** Posição de trabalho. */

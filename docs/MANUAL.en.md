@@ -544,7 +544,7 @@ During the job, a floating bar is overlaid on everything:
 | :--- | :--- | :--- |
 | **⏸ Pause** | `!` (Feed Hold) | Stops the motion and holds the position. |
 | **▶ Resume** | `~` (Cycle Start) | Continues from where it stopped. |
-| **⏹ Cancel** | `Ctrl-X` (0x18) | Aborts the job and resets GRBL; laser turns off. |
+| **⏹ Cancel** | `!` then `Ctrl-X` (0x18) | Holds the motion, waits for the machine to stop and resets GRBL: aborts the job without an alarm and without losing position; laser turns off. |
 
 ⚠️ **`Ctrl+X` is the guaranteed emergency stop**: it works even with focus in the
 console or in a field. There is no separate “Emergency” button — **Cancel** on

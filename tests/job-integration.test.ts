@@ -268,7 +268,8 @@ describe.skipIf(!SOCAT)('Job E2E — GrblClient + SerialTransport (PTY)', () => 
 
     // E todos os comandos do cenário passaram pelo fio.
     expect(h.emulator.realtime.status).toBeGreaterThan(0);
-    expect(h.emulator.realtime.hold).toBe(1);
+    // Pausar (1) + Parar (parada controlada: Feed Hold antes do reset).
+    expect(h.emulator.realtime.hold).toBe(2);
     expect(h.emulator.realtime.resume).toBe(1);
     expect(h.emulator.realtime.reset).toBe(1);
   });

@@ -207,6 +207,20 @@ primeira tela usa**:
   `Home`, o vigia apenas rearma. Fora disso, avisa e pausa o envio; o primeiro
   `ok` que chegar depois retoma o envio sozinho (sem reconectar).
   Parar/Reset (`0x18`) limpam as linhas em voo e também o estado de stall.
+- **Parada controlada (RF-GC-3):** soft reset com a máquina em movimento faz o
+  GRBL entrar em `ALARM:3` e perder a posição. **Parar** e um `error:` numa
+  linha do job mandam `!` + `?`, esperam um status parado (`Hold:0`, `Idle`,
+  `Alarm`, `Door`…; `Hold:1` ainda desacelera) e só então o `0x18` — posição
+  preservada e sem alarme. Sem resposta em 3 s, reseta assim mesmo. Nada sai
+  para a máquina durante a espera. **Reset** continua imediato (emergência).
+- **Porta caiu (RF-GC-3):** `close` do transporte sem `disconnect()` (cabo USB,
+  CDC re-enumerado, Wi-Fi) aborta o job em curso com aviso, falha a consulta
+  pendente e limpa fila/janela/vigia; nada mais é escrito no transporte morto.
+  `close` atrasado de um transporte antigo é ignorado. `disconnect()` com job em
+  curso termina em `aborted` (antes: `idle`).
+- **IPC de máquina validado no main:** jog, origem, overrides e início de job
+  passam por `shared/ipcGuards.ts` (números finitos e limitados, ações
+  conhecidas, linhas de texto); inválido devolve `false` e não vira G-code.
 - **Reset da máquina (RF-GC-3):** o banner `Grbl 1.1x ['$' for help]` indica que
   o GRBL reiniciou (botão, queda de energia, DTR ou o próprio `0x18`) e perdeu
   o buffer. O cliente esquece as linhas em voo, reenvia uma consulta em voo
@@ -222,6 +236,8 @@ primeira tela usa**:
   Linha de job que fica vazia não é enviada, mas conta no progresso (`sent`
   segue as linhas do arquivo).
 - **Parser de status:** `<Estado|MPos:…|WPos:…|FS:…|Ov:…|WCO:…>` → objeto tipado.
+  O subestado do GRBL 1.1 (`Hold:0`, `Door:2`) vai para `status.sub` (antes o
+  estado inteiro virava `Unknown`).
 
 ```
 UI: Play ──▶ ipc ──▶ GrblClient.enqueue(lines)
@@ -247,8 +263,10 @@ UI: Play ──▶ ipc ──▶ GrblClient.enqueue(lines)
 3. Ao dar **Play**, o `GrblClient` enfileira as linhas e inicia o streaming.
 4. Cada `ok` libera a próxima linha; a UI recebe progresso (`job:progress`).
 5. Durante o job, o polling `?` atualiza estado/posição; overrides enviam bytes.
-6. `error:`/`ALARM:` interrompem o job e notificam a UI com causa e ação.
-7. Pause (`!`) → estado *Hold* → Resume (`~`) ou Stop (reset).
+6. `error:`/`ALARM:` interrompem o job e notificam a UI com causa e ação
+   (`error:` de linha do job também para a máquina: parada controlada).
+7. Pause (`!`) → estado *Hold* → Resume (`~`) ou Stop (`!`, espera `Hold:0`,
+   `0x18`).
 
 ---
 

@@ -537,7 +537,7 @@ Durante o job, uma barra flutuante fica sobreposta a tudo:
 | :--- | :--- | :--- |
 | **⏸ Pausar** | `!` (Feed Hold) | Para o movimento e mantém a posição. |
 | **▶ Retomar** | `~` (Cycle Start) | Continua de onde parou. |
-| **⏹ Cancelar** | `Ctrl-X` (0x18) | Aborta o job e reseta o GRBL; laser desliga. |
+| **⏹ Cancelar** | `!` e depois `Ctrl-X` (0x18) | Segura o movimento, espera a máquina parar e reseta o GRBL: aborta o job sem alarme e sem perder a posição; laser desliga. |
 
 ⚠️ **`Ctrl+X` é a parada de emergência garantida**: funciona mesmo com o foco no
 console ou em um campo. Não existe um botão separado de “Emergência” — o

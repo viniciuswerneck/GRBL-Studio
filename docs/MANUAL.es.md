@@ -549,7 +549,7 @@ Durante el trabajo, una barra flotante queda superpuesta a todo:
 | :--- | :--- | :--- |
 | **⏸ Pausar** | `!` (Feed Hold) | Detiene el movimiento y mantiene la posición. |
 | **▶ Reanudar** | `~` (Cycle Start) | Continúa desde donde se detuvo. |
-| **⏹ Cancelar** | `Ctrl-X` (0x18) | Aborta el trabajo y reinicia el GRBL; el láser se apaga. |
+| **⏹ Cancelar** | `!` y luego `Ctrl-X` (0x18) | Retiene el movimiento, espera a que la máquina se detenga y reinicia el GRBL: aborta el trabajo sin alarma y sin perder la posición; el láser se apaga. |
 
 ⚠️ **`Ctrl+X` es la parada de emergencia garantizada**: funciona incluso con el
 foco en la consola o en un campo. No existe un botón separado de “Emergencia” — el

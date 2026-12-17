@@ -144,7 +144,7 @@ Prioridade: **Must** / **Should** / **Could**. Status refere-se ao MVP atual
 | RF-GC-1 | Abrir arquivos `.gcode/.nc/.tap/.txt` e imagens raster. | Must | ✅ |
 | RF-GC-2 | Exibir nome, nº de linhas, tamanho e tempo estimado. | Should | ✅ |
 | RF-GC-3 | **Streaming confiável** com confirmação `ok`/`error` e controle de buffer. | Must | ✅ |
-| RF-GC-4 | Iniciar (Play), Pausar (Feed Hold `!`), Retomar (`~`) e Parar (Reset) — sempre acessíveis durante o job por uma barra flutuante. | Must | ✅ |
+| RF-GC-4 | Iniciar (Play), Pausar (Feed Hold `!`), Retomar (`~`) e Parar (Feed Hold + Reset, sem perder a posição) — sempre acessíveis durante o job por uma barra flutuante. | Must | ✅ |
 | RF-GC-5 | Barra de progresso (linha atual / total) e tempo restante. | Must | ✅ |
 | RF-GC-6 | Múltiplos passes (repetir programa N vezes, marcados com `; pass N/M` para o preview colorir por passada). | Should | ✅ |
 | RF-GC-7 | Retomada de job interrompido (do início, de linha específica ou N linhas antes). | Should | ✅ |

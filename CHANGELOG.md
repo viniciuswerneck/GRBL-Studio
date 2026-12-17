@@ -8,6 +8,33 @@ e o versionamento segue [SemVer](https://semver.org/lang/pt-BR/).
 
 ### Fixed
 
+- **Parar fazia a máquina entrar em ALARM:3 e perder a posição (RF-GC-3):** o
+  botão Parar mandava soft reset (`0x18`) com a máquina em movimento — o GRBL
+  trata isso como "reset durante o movimento", entra em alarme e a origem se
+  perde (exigia `$X`/`$H`). Agora Parar faz **parada controlada**: Feed Hold,
+  espera a máquina parar (`Hold:0`) e só então reseta, com tempo-limite de 3 s.
+  O Reset continua imediato, para emergência.
+- **`error:` no meio do job seguia gravando (RF-GC-3):** o job era abortado,
+  mas as até ~15 linhas já enviadas continuavam sendo executadas pela máquina.
+  Agora o erro numa linha do job também dispara a parada controlada.
+- **Cabo USB desconectado no meio do job (RF-GC-3):** o job ficava "rodando"
+  para sempre e o app continuava escrevendo na porta morta. Agora o job é
+  abortado com aviso (fila, lote e produção tratam como peça falha), a consulta
+  pendente falha na hora e um `close` atrasado da porta antiga não derruba a
+  conexão nova. Desconectar com job em curso termina em "abortado", não "ocioso".
+- **Pausa e porta aberta apareciam como estado desconhecido:** o GRBL 1.1 manda
+  `Hold:0`/`Hold:1` e `Door:0`–`Door:3`, e o parser não reconhecia o
+  subestado — o painel mostrava `Unknown` e o vigia de `ok` não via a máquina
+  em pausa. Agora o estado vem certo e o subestado fica em `status.sub`.
+
+### Security
+
+- **IPC de máquina validado no processo main:** jog, origem, overrides e início
+  de job recusam valores fora do tipo (texto, `NaN`, infinito, ação
+  desconhecida). Antes um texto no lugar de um número virava G-code
+  (`$J=G91 X1 M3 …`) e uma ação inválida virava um byte de tempo real
+  indefinido.
+
 - **Job parava no meio de trechos longos (RF-GC-3):** o vigia de `ok` acusava
   "stall" depois de 8 s sem confirmação mesmo com a máquina executando um
   segmento lento (planner cheio), e o envio só voltava reconectando — o job
