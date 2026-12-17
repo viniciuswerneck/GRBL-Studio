@@ -206,6 +206,11 @@ primeira tela usa**:
   `ok`: se o último `?` (dentro de `stallMs`) mostra `Run`/`Jog`/`Hold`/`Door`/
   `Home`, o vigia apenas rearma. Fora disso, avisa e pausa o envio; o primeiro
   `ok` que chegar depois retoma o envio sozinho (sem reconectar).
+  Parar/Reset (`0x18`) limpam as linhas em voo e também o estado de stall.
+- **Reset da máquina (RF-GC-3):** o banner `Grbl 1.1x ['$' for help]` indica que
+  o GRBL reiniciou (botão, queda de energia, DTR ou o próprio `0x18`) e perdeu
+  o buffer. O cliente esquece as linhas em voo, reenvia uma consulta em voo
+  (leituras são idempotentes) e aborta o job em curso avisando o operador.
 - **Comandos de tempo real** (bytes únicos, **sem `\n`**):
   `?` status · `!` feed hold · `~` resume · `0x18` reset · `0x90–0x94` override.
 - **Parser de status:** `<Estado|MPos:…|WPos:…|FS:…|Ov:…|WCO:…>` → objeto tipado.

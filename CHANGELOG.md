@@ -13,6 +13,13 @@ e o versionamento segue [SemVer](https://semver.org/lang/pt-BR/).
   segmento lento (planner cheio), e o envio só voltava reconectando — o job
   ficava "running" para sempre. Agora o vigia rearma enquanto o status mostra a
   máquina em movimento, e um `ok` atrasado retoma o envio automaticamente.
+- **Envio travado depois de Parar/Reset (RF-GC-3):** após um aviso de stall,
+  Parar ou Reset limpavam as linhas em voo mas o envio seguia bloqueado — o
+  `$X` seguinte nunca saía. Agora limpar a janela também libera o envio.
+- **Reset da máquina no meio do job (RF-GC-3):** o banner de boot do GRBL era
+  ignorado; com a máquina reiniciada (botão, queda de energia, DTR) o job
+  ficava "running" para sempre e os comandos não saíam. Agora o job é abortado
+  com aviso, a janela é limpa e uma consulta em voo é reenviada.
 
 ## [0.24.0] - 2026-10-29
 

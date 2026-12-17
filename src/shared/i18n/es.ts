@@ -1499,6 +1499,8 @@ export const es = {
     'La máquina no respondió en {ms} ms esperando "ok". Envío en pausa — compruebe la conexión.',
   'client.stallRecovered':
     'La máquina vuelve a confirmar ("ok") — envío reanudado.',
+  'client.machineReset':
+    'La máquina se reinició (reset o corte de energía) y el trabajo se interrumpió. Compruebe el origen antes de continuar.',
 
   // -------------------------------------- diálogos nativos (main -> SO)
   'filter.macros': 'Macros (JSON)',

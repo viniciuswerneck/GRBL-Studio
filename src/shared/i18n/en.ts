@@ -1464,6 +1464,8 @@ export const en = {
     'The machine did not respond in {ms} ms while waiting for "ok". Sending paused — check the connection.',
   'client.stallRecovered':
     'The machine is acknowledging again ("ok") — sending resumed.',
+  'client.machineReset':
+    'The machine restarted (reset or power loss) and the job was stopped. Check the origin before continuing.',
 
   // -------------------------------------- diálogos nativos (main -> OS)
   'filter.macros': 'Macros (JSON)',

@@ -1497,6 +1497,8 @@ export const ptBR = {
     'A máquina não respondeu em {ms} ms aguardando "ok". Envio pausado — verifique a conexão.',
   'client.stallRecovered':
     'A máquina voltou a confirmar ("ok") — envio retomado.',
+  'client.machineReset':
+    'A máquina reiniciou (reset ou queda de energia) e o job foi interrompido. Confira a origem antes de continuar.',
 
   // -------------------------------------- diálogos nativos (main -> OS)
   'filter.macros': 'Macros (JSON)',

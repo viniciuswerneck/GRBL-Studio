@@ -756,6 +756,9 @@ export class GrblClient extends EventEmitter {
           ),
         );
         break;
+      case 'welcome':
+        this.onMachineReset();
+        break;
       default:
         break;
     }
@@ -928,7 +931,35 @@ export class GrblClient extends EventEmitter {
   private clearInFlight(): void {
     this.inFlight = [];
     this.inFlightBytes = 0;
+    // Sem nada em voo não há `ok` a esperar: um stall anterior não pode mais
+    // segurar o envio (senão o `$X` depois de Parar/Reset nunca sairia).
+    this.stalled = false;
     this.clearWatchdog();
+  }
+
+  /**
+   * O GRBL reiniciou (banner `Grbl 1.1x ['$' for help]`): botão de reset,
+   * queda de energia, DTR ao abrir a porta ou o nosso próprio `0x18`. O que
+   * estava no buffer dele se perdeu — nenhum `ok` virá para essas linhas.
+   */
+  private onMachineReset(): void {
+    const lost = this.inFlight.map((entry) => entry.item);
+    this.clearInFlight();
+    // Leitura em voo é idempotente: volta para a frente da fila e é reenviada.
+    const query = lost.find((item) => item.query);
+    if (query && this.pendingQuery) {
+      this.pendingQuery.active = false;
+      this.pendingQuery.lines = [];
+      this.queue.unshift(query);
+    }
+    // Job em curso não pode continuar: a máquina perdeu linhas (e, num reset
+    // de hardware, a posição). Nosso próprio Parar já abortou antes do banner.
+    if (this.jobStreaming()) {
+      const message = t('client.machineReset');
+      this.abortJob(message);
+      this.emitError(message);
+    }
+    this.pump();
   }
 
   /**

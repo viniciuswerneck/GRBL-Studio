@@ -807,3 +807,74 @@ describe('GrblClient — vigia depois de reconectar', () => {
     expect(errors.some((m) => /não respondeu/.test(m))).toBe(true);
   });
 });
+
+describe('GrblClient — recuperação depois de stall e de reset da máquina', () => {
+  const WELCOME = "\r\nGrbl 1.1h ['$' for help]\r\n";
+
+  it('Parar depois de um stall libera o envio de comandos', async () => {
+    vi.useFakeTimers();
+    const { fake, client } = setup({ stallMs: 500 });
+    await client.connect(CONNECT);
+    client.startJob(['G1 X1 F100', 'G1 X2'], 'travado');
+    await vi.advanceTimersByTimeAsync(600); // vigia dispara
+    client.stopJob();
+    client.unlock();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(fake.written).toContain('$X');
+  });
+
+  it('Reset depois de um stall libera o envio de comandos', async () => {
+    vi.useFakeTimers();
+    const { fake, client } = setup({ stallMs: 500 });
+    await client.connect(CONNECT);
+    client.sendLine('G0 X10');
+    await vi.advanceTimersByTimeAsync(600); // vigia dispara
+    client.softReset();
+    client.unlock();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(fake.written).toContain('$X');
+  });
+
+  it('reset da máquina (banner) no meio do job aborta o job e destrava o envio', async () => {
+    const { fake, client } = setup();
+    await client.connect(CONNECT);
+    const jobs: JobInfo[] = [];
+    client.on('job', (j) => jobs.push(j));
+    const errors: string[] = [];
+    client.on('error', (e: { message: string }) => errors.push(e.message));
+
+    client.startJob(['G1 X1 F100', 'G1 X2', 'G1 X3'], 'reset');
+    fake.feed(WELCOME);
+    expect(jobs.at(-1)?.state).toBe('aborted');
+    expect(errors.some((m) => /reiniciou/.test(m))).toBe(true);
+
+    client.unlock();
+    expect(fake.written).toContain('$X');
+  });
+
+  it('reset da máquina com consulta em voo reenvia a consulta', async () => {
+    const { fake, client } = setup();
+    await client.connect(CONNECT);
+    const promise = client.query('$I');
+    expect(fake.written.filter((l) => l === '$I')).toHaveLength(1);
+
+    // O reset (ex.: DTR ao abrir a porta) engole o `$I`: ele vai de novo.
+    fake.feed(WELCOME);
+    expect(fake.written.filter((l) => l === '$I')).toHaveLength(2);
+
+    fake.feed('[VER:1.1h.20190825:]\nok\n');
+    await expect(promise).resolves.toEqual(['[VER:1.1h.20190825:]']);
+  });
+
+  it('banner sem nada em voo e sem job não gera erro', async () => {
+    const { fake, client } = setup();
+    await client.connect(CONNECT);
+    const errors: string[] = [];
+    client.on('error', (e: { message: string }) => errors.push(e.message));
+    const jobs: JobInfo[] = [];
+    client.on('job', (j) => jobs.push(j));
+    fake.feed(WELCOME);
+    expect(errors).toEqual([]);
+    expect(jobs).toEqual([]);
+  });
+});
