@@ -47,18 +47,22 @@ import type { Shape } from '../shared/design';
 import { TILE_MAX_COUNT } from '../shared/tiling';
 import { parsePdf, pdfToGcode, PdfError } from '../shared/pdf';
 import { buildSettingRows, validateSettingValue } from '../shared/grblSettings';
+import {
+  isOverrideAction,
+  isRapidLevel,
+  parseJobStart,
+  parseJogCommand,
+  parseOrigin,
+} from '../shared/ipcGuards';
 import { parseSettings } from '../shared/protocol';
 import type {
   ConnectOptions,
-  JogCommand,
   JobLibraryAdd,
   OpenedImageFile,
   OpenedTextFile,
-  OverrideAction,
   PdfImportResponse,
   PortInfo,
   Prefs,
-  RapidOverrideLevel,
   SettingApplyRequest,
   SpecialQuery,
 } from '../shared/types';
@@ -228,18 +232,20 @@ export function registerIpc(
     return true;
   });
 
-  ipcMain.handle(CHANNELS.writeLine, (_evt, line: string) => {
+  // Comandos de máquina: o que vem do renderer é validado aqui antes de virar
+  // G-code ou byte de tempo real (`shared/ipcGuards.ts`). Inválido → `false`.
+  ipcMain.handle(CHANNELS.writeLine, (_evt, line: unknown) => {
+    if (typeof line !== 'string') return false;
     client.sendLine(line);
     return true;
   });
 
-  ipcMain.handle(
-    CHANNELS.jobStart,
-    (_evt, payload: { lines: string[]; name?: string }) => {
-      client.startJob(payload.lines, payload.name);
-      return true;
-    },
-  );
+  ipcMain.handle(CHANNELS.jobStart, (_evt, payload: unknown) => {
+    const job = parseJobStart(payload);
+    if (!job) return false;
+    client.startJob(job.lines, job.name);
+    return true;
+  });
 
   ipcMain.handle(CHANNELS.jobPause, () => {
     client.pauseJob();
@@ -271,20 +277,21 @@ export function registerIpc(
     return true;
   });
 
-  ipcMain.handle(
-    CHANNELS.setOrigin,
-    (_evt, p: { x?: number; y?: number; z?: number }) => {
-      client.setOrigin(p.x ?? 0, p.y ?? 0, p.z ?? 0);
-      return true;
-    },
-  );
+  ipcMain.handle(CHANNELS.setOrigin, (_evt, p: unknown) => {
+    const origin = parseOrigin(p);
+    if (!origin) return false;
+    client.setOrigin(origin.x, origin.y, origin.z);
+    return true;
+  });
 
   ipcMain.handle(CHANNELS.gotoZero, () => {
     client.gotoZero();
     return true;
   });
 
-  ipcMain.handle(CHANNELS.jog, (_evt, cmd: JogCommand) => {
+  ipcMain.handle(CHANNELS.jog, (_evt, value: unknown) => {
+    const cmd = parseJogCommand(value);
+    if (!cmd) return false;
     client.jog(cmd);
     return true;
   });
@@ -294,17 +301,20 @@ export function registerIpc(
     return true;
   });
 
-  ipcMain.handle(CHANNELS.overrideFeed, (_evt, action: OverrideAction) => {
+  ipcMain.handle(CHANNELS.overrideFeed, (_evt, action: unknown) => {
+    if (!isOverrideAction(action)) return false;
     client.overrideFeed(action);
     return true;
   });
 
-  ipcMain.handle(CHANNELS.overrideSpindle, (_evt, action: OverrideAction) => {
+  ipcMain.handle(CHANNELS.overrideSpindle, (_evt, action: unknown) => {
+    if (!isOverrideAction(action)) return false;
     client.overrideSpindle(action);
     return true;
   });
 
-  ipcMain.handle(CHANNELS.overrideRapid, (_evt, level: RapidOverrideLevel) => {
+  ipcMain.handle(CHANNELS.overrideRapid, (_evt, level: unknown) => {
+    if (!isRapidLevel(level)) return false;
     client.overrideRapid(level);
     return true;
   });
